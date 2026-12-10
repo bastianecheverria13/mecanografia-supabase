@@ -12,6 +12,7 @@ Hecho en Supabase Builder Day · Santiago · 10 de diciembre de 2026.
 5. Al terminar: podio con palabras por minuto (ppm) y tiempo, y confeti.
 
 ## Extras
+- 👻 **Fantasma del Récord:** cada carrera queda grabada en Postgres (jsonb). Cuando la frase vuelve a salir, el mejor intento corre como un fantasma en la pantalla grande y la sala compite contra él. Quien lo supera ve la cinemática de "¡Nuevo récord!" y se convierte en el nuevo fantasma.
 - 💀 **Modo eliminación:** el último de cada ronda queda fuera hasta que queda un campeón 👑.
 - 🎉 **Reacciones del público:** los eliminados y quienes esperan mandan emojis que flotan en la pantalla grande.
 - 🏎️ Corredores emoji, ppm en vivo, sonidos, tabla del torneo, frase personalizada, precisión y botón para compartir.

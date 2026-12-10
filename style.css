@@ -269,3 +269,12 @@ button.react:active { transform: translateY(3px) scale(.95); box-shadow: 0 1px 0
 /* Navegación */
 .exit { color: var(--muted); text-decoration: none; font-size: .95rem; }
 .exit:hover { color: var(--text); }
+
+/* Fantasma del récord */
+.lane.ghost { opacity: .9; padding: 6px 0; border-bottom: 1px dashed var(--line); margin-bottom: 10px; }
+.lane.ghost .name { color: #c9d1ff; font-style: italic; }
+.lane.ghost .bar { background: repeating-linear-gradient(45deg, rgba(201,209,255,.55) 0 10px, rgba(201,209,255,.25) 10px 20px); box-shadow: 0 0 16px rgba(201,209,255,.5); transition: none; }
+.lane.ghost .racer { opacity: .85; animation: ghostFloat 1.2s ease-in-out infinite; transition: none; transform: translate(-50%, -50%); }
+.lane.ghost.done .bar { background: rgba(201,209,255,.5); }
+@keyframes ghostFloat { 50% { margin-top: -6px; opacity: .55; } }
+.ghost-note { padding: 12px 16px; border-radius: 12px; background: rgba(201,209,255,.08); border: 1px dashed rgba(201,209,255,.4); font-size: 1.1rem; animation: rise .5s .3s both; }

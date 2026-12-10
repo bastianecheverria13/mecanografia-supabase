@@ -145,6 +145,39 @@ async function renderHost(code) {
 
   const players = new Map(); // id -> {name, progress, ms, wpm}
   let lastEliminated = [];
+  let ghost = null;        // {name, ms, wpm, trace, total}
+  let ghostRaf = null;
+  let recordBroken = null; // {name, wpm, ms}
+  function ghostProgress(elapsed) {
+    if (!ghost) return 0;
+    if (elapsed >= ghost.ms) return 1;
+    let chars = 0;
+    for (const [t, c] of ghost.trace) { if (t <= elapsed) chars = c; else break; }
+    return Math.min(chars / ghost.total, 1);
+  }
+  function runGhost() {
+    cancelAnimationFrame(ghostRaf);
+    const lane = document.getElementById("ghostlane");
+    if (!ghost || !lane) return;
+    const t0 = performance.now();
+    const bar = lane.querySelector(".bar"), racer = lane.querySelector(".racer"), stat = lane.querySelector(".stat");
+    const step = () => {
+      if (!document.body.contains(lane)) return;
+      const el = performance.now() - t0;
+      const pct = Math.round(ghostProgress(el) * 100) + "%";
+      bar.style.width = pct; racer.style.left = pct;
+      if (el >= ghost.ms) { stat.textContent = "🏁 " + ghost.wpm + " ppm"; lane.classList.add("done"); return; }
+      stat.textContent = pct;
+      ghostRaf = requestAnimationFrame(step);
+    };
+    step();
+  }
+  const ghostLaneHtml = () => ghost ? `
+      <div class="lane ghost" id="ghostlane">
+        <div class="name">👻 Fantasma de ${esc(ghost.name)}</div>
+        <div class="track"><div class="bar" style="width:0%"></div><span class="racer" style="left:0%">👻</span></div>
+        <div class="stat">${ghost.wpm} ppm</div>
+      </div>` : "";
   const isOut = (id) => room.mode === "eliminacion" && (room.eliminated || []).includes(id);
   const active = () => [...players.entries()].filter(([id]) => !isOut(id));
   const joinUrl = `${location.origin}${location.pathname}?sala=${code}`;
@@ -307,6 +340,9 @@ async function renderHost(code) {
       <div class="podium">${finished.map((p, i) => `
         <div class="pos"><span>${medals[i] || i + 1 + "."}</span><span>${esc(p.name)}</span><span>${p.wpm} ppm · ${(p.ms / 1000).toFixed(1)}s${p.acc != null ? " · 🎯" + p.acc + "%" : ""}</span></div>`).join("") || "<p>Nadie terminó 😅</p>"}
       </div>
+      ${ghost ? `<div class="ghost-note">${recordBroken
+        ? `🏆 <b>${esc(recordBroken.name)}</b> rompió el récord. ¡Ahora el fantasma es suyo!`
+        : `👻 Nadie venció al fantasma de <b>${esc(ghost.name)}</b> (${ghost.wpm} ppm)`}</div>` : ""}
       ${elim && outNames.length ? `<div class="eliminated">💀 Eliminado: <b>${outNames.map(esc).join(", ")}</b> · quedan ${alive.length}</div>` : ""}
       <div id="tourney"></div>
       ${controlsHtml("Otra ronda", true)}`;
@@ -324,7 +360,12 @@ async function renderHost(code) {
       await cinematic({ kind: "champion", kicker: "👑 CAMPEÓN DEL TORNEO 👑", title: alive[0][1].name, sub: `Sobrevivió a ${room.round} rondas`, ms: 3200 });
       return;
     }
-    if (winner) {
+    if (recordBroken) {
+      fanfare();
+      celebrate(true);
+      await cinematic({ kind: "champion", kicker: "🏆 ¡NUEVO RÉCORD! 🏆", title: recordBroken.name,
+        sub: `Le ganó al 👻 fantasma de ${esc(ghost.name)} · ${recordBroken.wpm} ppm vs ${ghost.wpm} ppm`, ms: 3000 });
+    } else if (winner) {
       beep(988, 0.12); beep(1319, 0.3, 0.12);
       await cinematic({ kind: "winner", kicker: `🥇 GANADOR RONDA ${room.round}`, title: winner.name, sub: `${winner.wpm} ppm · ${(winner.ms / 1000).toFixed(1)}s`, ms: 2000 });
     }
@@ -390,13 +431,22 @@ async function renderHost(code) {
     const custom = customPhrase.trim().replace(/\s+/g, " ");
     if (custom.length >= 5) { phrase = custom; customPhrase = ""; }
     lastEliminated = [];
+    recordBroken = null;
+    ghost = null;
+    {
+      const { data: best } = await sb.from("results").select("name,ms,wpm,trace")
+        .eq("phrase", phrase).not("trace", "is", null).order("ms", { ascending: true }).limit(1).maybeSingle();
+      if (best && Array.isArray(best.trace) && best.trace.length) ghost = { ...best, total: phrase.length };
+    }
     stopAttract();
     beep(220, 0.35, 0, "sawtooth", 0.06); beep(330, 0.5, 0.25, "sawtooth", 0.06);
     await cinematic({
       kind: "round",
       kicker: room.mode === "eliminacion" ? `💀 MODO ELIMINACIÓN · QUEDAN ${active().length}` : "⌨️ DUELO DE TECLAS",
       title: `RONDA ${room.round + 1}`,
-      sub: `${active().length} jugadores · ¿quién será el más rápido?`,
+      sub: ghost
+        ? `👻 Récord a vencer: <b>${esc(ghost.name)}</b> · ${ghost.wpm} ppm`
+        : `${active().length} jugadores · ¿quién será el más rápido?`,
     });
     const { data, error } = await sb.from("rooms")
       .update({ status: "playing", round: room.round + 1, phrase, started_at: new Date().toISOString() })
@@ -412,9 +462,11 @@ async function renderHost(code) {
     stage.innerHTML = `
       <div class="row" style="justify-content:space-between"><h2>Ronda ${room.round}</h2><span class="chip" id="timer">60s</span></div>
       <p class="phrase-big">${esc(room.phrase)}</p>
+      ${ghostLaneHtml()}
       <div id="lanes">${(laneKey = "", lanesHtml())}</div>
       <div class="row"><button class="secondary" id="end">⏹ Terminar ronda</button></div>`;
     document.getElementById("end").onclick = endRound;
+    runGhost();
     let left = 60;
     clearInterval(roundTimer);
     roundTimer = setInterval(() => {
@@ -429,6 +481,7 @@ async function renderHost(code) {
     clearInterval(roundTimer);
     if (room.status !== "playing") return;
     room.status = "ending";
+    cancelAnimationFrame(ghostRaf);
     const update = { status: "done" };
     if (room.mode === "eliminacion") {
       const alive = active();
@@ -461,6 +514,7 @@ async function renderHost(code) {
       if (r.round !== room.round) return;
       const p = players.get(r.player_id) || { name: r.name };
       Object.assign(p, { progress: 1, ms: r.ms, wpm: r.wpm, acc: r.accuracy });
+      if (ghost && r.ms < ghost.ms && (!recordBroken || r.ms < recordBroken.ms)) recordBroken = { name: r.name, wpm: r.wpm, ms: r.ms };
       beep(1320, 0.12, 0, "sine", 0.1);
       players.set(r.player_id, p);
       drawRace();
@@ -566,6 +620,8 @@ async function renderPlayer(code) {
     let lastSent = 0;
     let finished = false;
     let prevLen = 0, streak = 0, keys = 0, errors = 0;
+    const trace = [[0, 0]];
+    let lastOk = 0;
     const card = textEl.parentElement;
 
     const draw = (typed) => {
@@ -605,6 +661,7 @@ async function renderPlayer(code) {
       combo.textContent = streak >= 10 ? `🔥 x${streak}` : "";
       if (streak && streak % 10 === 0) { combo.classList.remove("hot"); void combo.offsetWidth; combo.classList.add("hot"); }
       const now = performance.now();
+      if (ok !== lastOk && trace.length < 390) { trace.push([Math.round(now - t0), ok]); lastOk = ok; }
       if (now - lastSent > 200 || ok === phrase.length) {
         lastSent = now;
         const w = Math.round((ok / 5) / ((now - t0) / 60000)) || 0;
@@ -616,7 +673,7 @@ async function renderPlayer(code) {
         const wpm = Math.round((phrase.length / 5) / (ms / 60000));
         input.disabled = true;
         const accuracy = Math.max(0, Math.min(100, Math.round((100 * (keys - errors)) / Math.max(keys, 1))));
-        const { error } = await sb.from("results").insert({ room: code, round, player_id: user.id, name: me.name, ms, wpm, accuracy });
+        const { error } = await sb.from("results").insert({ room: code, round, player_id: user.id, name: me.name, ms, wpm, accuracy, phrase, trace });
         if (error) { waiting(`<span class="err">No se guardó tu resultado: ${esc(error.message)}</span>`); return; }
         celebrate();
         waiting(`🏁 ¡Terminaste!<br><b>${wpm} ppm</b> · ${(ms / 1000).toFixed(1)}s · 🎯 ${accuracy}%<br><small>Mira la pantalla grande</small>`,
