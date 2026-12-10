@@ -160,12 +160,17 @@ async function renderHost(code) {
           <p class="url">${esc(joinUrl)}</p>
         </div>
         <div class="chips" id="count"></div>
+        <button class="secondary" id="home">🏠 Inicio</button>
       </aside>
       <section class="card stack" id="stage"></section>
     </div>`;
   QRCode.toCanvas(document.getElementById("qr"), joinUrl, { width: 520, margin: 1 });
 
   const stage = document.getElementById("stage");
+  document.getElementById("home").onclick = () => {
+    if (room.status === "playing" && !confirm("Hay una ronda en curso. ¿Salir al inicio?")) return;
+    location.href = location.pathname;
+  };
 
   async function loadPlayers() {
     const { data } = await sb.from("players").select("id,name").eq("room", code);
@@ -180,7 +185,7 @@ async function renderHost(code) {
     document.getElementById("count").innerHTML = `<span class="chip">👥 ${players.size} jugadores</span>`;
   }
 
-  function controlsHtml(label) {
+  function controlsHtml(label, showLobby = false) {
     const elim = room.mode === "eliminacion";
     return `
       <div class="controls">
@@ -189,6 +194,7 @@ async function renderHost(code) {
           <button id="start" ${active().length ? "" : "disabled"}>▶ ${label}</button>
           <button class="secondary" id="mode">${elim ? "💀 Modo eliminación: ON" : "💀 Modo eliminación: OFF"}</button>
           ${elim && (room.eliminated || []).length ? '<button class="secondary" id="reset">♻️ Revivir a todos</button>' : ""}
+          ${showLobby ? '<button class="secondary" id="tolobby">↩ Volver al lobby</button>' : ""}
         </div>
       </div>`;
   }
@@ -202,6 +208,8 @@ async function renderHost(code) {
       if (data) room = data;
       room.status === "done" && room.round ? drawResults(false) : drawLobby();
     };
+    const tl = document.getElementById("tolobby");
+    if (tl) tl.onclick = () => drawLobby();
     const r = document.getElementById("reset");
     if (r) r.onclick = async () => {
       const { data } = await sb.from("rooms").update({ eliminated: [] }).eq("code", code).select().single();
@@ -280,7 +288,7 @@ async function renderHost(code) {
           <h2>¡${esc(champ.name)} es el campeón!</h2>
           <p>Sobrevivió a ${room.round} rondas de eliminación.</p>
         </div>
-        ${controlsHtml("Nuevo torneo")}`;
+        ${controlsHtml("Nuevo torneo", true)}`;
       bindControls();
       document.getElementById("start").onclick = async () => {
         const { data } = await sb.from("rooms").update({ eliminated: [] }).eq("code", code).select().single();
@@ -301,7 +309,7 @@ async function renderHost(code) {
       </div>
       ${elim && outNames.length ? `<div class="eliminated">💀 Eliminado: <b>${outNames.map(esc).join(", ")}</b> · quedan ${alive.length}</div>` : ""}
       <div id="tourney"></div>
-      ${controlsHtml("Otra ronda")}`;
+      ${controlsHtml("Otra ronda", true)}`;
     bindControls();
     if (party && finished.length) { celebrate(true); fanfare(); }
     drawTourney();
@@ -492,6 +500,7 @@ async function renderPlayer(code) {
         <p>Sala <b class="code" style="font-size:1.4rem">${esc(code)}</b></p>
         <input id="name" placeholder="Tu nombre" maxlength="20" value="${esc(saved)}" />
         <button id="go">Entrar</button>
+        <a class="exit" href="${location.pathname}" style="text-align:center">🏠 Volver al inicio</a>
         <p class="err" id="msg"></p>
       </div>`;
     await new Promise((resolve) => {
@@ -515,7 +524,7 @@ async function renderPlayer(code) {
   function waiting(msg, extra = "") {
     app.innerHTML = `
       <div class="card stack" style="max-width:640px;margin:8vh auto;text-align:center">
-        <p>Jugando como <b>${esc(me.name)}</b> · sala ${esc(code)}</p>
+        <div class="row" style="justify-content:space-between"><span>Jugando como <b>${esc(me.name)}</b> · sala ${esc(code)}</span><a class="exit" href="${location.pathname}">🏠 Salir</a></div>
         <p class="big-msg">${msg}</p>
         ${extra}
         <div class="react-bar">
