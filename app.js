@@ -36,6 +36,24 @@ function floatEmoji(emoji) {
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 4200);
 }
+/* ---------- Cinemáticas (pantalla completa) ---------- */
+function cinematic({ kind = "round", kicker = "", title = "", sub = "", ms = 2200 }) {
+  return new Promise((resolve) => {
+    const el = document.createElement("div");
+    el.className = `cine cine-${kind}`;
+    el.innerHTML = `
+      <div class="cine-bar top"></div><div class="cine-bar bottom"></div>
+      ${kind === "champion" ? '<div class="cine-rays"></div>' : ""}
+      <div class="cine-content">
+        ${kicker ? `<div class="cine-kicker">${kicker}</div>` : ""}
+        <div class="cine-title" data-text="${esc(title)}">${esc(title)}</div>
+        ${sub ? `<div class="cine-sub">${sub}</div>` : ""}
+      </div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.classList.add("out"), ms - 450);
+    setTimeout(() => { el.remove(); resolve(); }, ms);
+  });
+}
 function celebrate(big = false) {
   const end = Date.now() + (big ? 2500 : 900);
   const colors = ["#3ecf8e", "#7c5cff", "#ffd166", "#ff5d8f"];
@@ -199,10 +217,12 @@ async function renderHost(code) {
     const names = [...players.entries()].map(([id, p]) => `<span class="chip ${isOut(id) ? "out" : ""}">${isOut(id) ? "💀 " : ""}${esc(p.name)}</span>`).join("");
     stage.innerHTML = `
       <h2>${room.round === 0 ? "Esperando jugadores…" : "Ronda " + room.round + " terminada"}</h2>
+      <div class="attract"><span id="attract"></span><span class="caret">▌</span></div>
       <p>Escanea el QR, escribe tu nombre y espera la cuenta regresiva. ${room.mode === "eliminacion" ? "<b>Modo eliminación:</b> el último de cada ronda queda fuera." : ""}</p>
       <div class="chips">${names || '<span class="chip">Nadie todavía 👀</span>'}</div>
       ${controlsHtml("Empezar ronda " + (room.round + 1))}`;
     bindControls();
+    startAttract();
   }
 
   function sortedPlayers() {
@@ -287,6 +307,47 @@ async function renderHost(code) {
     drawTourney();
   }
 
+  async function resultsCinematics() {
+    const winner = [...players.values()].filter((p) => p.ms).sort((a, b) => a.ms - b.ms)[0];
+    const alive = active();
+    const isChampion = room.mode === "eliminacion" && alive.length === 1 && players.size > 1;
+    if (isChampion) {
+      fanfare();
+      await cinematic({ kind: "champion", kicker: "👑 CAMPEÓN DEL TORNEO 👑", title: alive[0][1].name, sub: `Sobrevivió a ${room.round} rondas`, ms: 3200 });
+      return;
+    }
+    if (winner) {
+      beep(988, 0.12); beep(1319, 0.3, 0.12);
+      await cinematic({ kind: "winner", kicker: `🥇 GANADOR RONDA ${room.round}`, title: winner.name, sub: `${winner.wpm} ppm · ${(winner.ms / 1000).toFixed(1)}s`, ms: 2000 });
+    }
+    const outNames = lastEliminated.map((id) => players.get(id)?.name).filter(Boolean);
+    if (outNames.length) {
+      beep(110, 0.6, 0, "sawtooth", 0.1); beep(82, 0.8, 0.2, "sawtooth", 0.1);
+      await cinematic({ kind: "elim", kicker: "💀 ELIMINADO 💀", title: outNames.join(", "), sub: `Quedan ${alive.length} en pie`, ms: 2300 });
+    }
+  }
+
+  /* Modo espera: texto que se escribe solo en el lobby */
+  let attractTimer = null;
+  function stopAttract() { clearTimeout(attractTimer); attractTimer = null; }
+  function startAttract() {
+    stopAttract();
+    const lines = ["Escanea el QR 📱", "Escribe tu nombre ✍️", "Espera el 3, 2, 1… ⏱️", "¡Escribe más rápido que todos! 🏁"];
+    let li = 0, ci = 0, del = false;
+    const tick = () => {
+      const el = document.getElementById("attract");
+      if (!el) return stopAttract();
+      const line = [...lines[li]];
+      ci += del ? -1 : 1;
+      el.textContent = line.slice(0, ci).join("");
+      let wait = del ? 25 : 70 + Math.random() * 60;
+      if (!del && ci >= line.length) { del = true; wait = 1400; }
+      if (del && ci <= 0) { del = false; li = (li + 1) % lines.length; wait = 300; }
+      attractTimer = setTimeout(tick, wait);
+    };
+    tick();
+  }
+
   async function drawTourney() {
     if (room.round < 2) return;
     const { data } = await sb.from("results").select("round,player_id,name,ms").eq("room", code);
@@ -308,13 +369,27 @@ async function renderHost(code) {
       <div class="chips">${top.map((t, i) => `<span class="chip">${i === 0 ? "👑 " : ""}${esc(t.name)} · <b>${t.pts} pts</b></span>`).join("")}</div>`;
   }
 
+  let starting = false;
   async function startRound() {
+    if (starting) return;
+    starting = true;
+    try { await doStartRound(); } finally { starting = false; }
+  }
+  async function doStartRound() {
     for (const p of players.values()) { p.progress = 0; p.ms = null; p.wpm = null; p.live = null; p.acc = null; }
     let phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
     if (phrase === room.phrase) phrase = PHRASES[(PHRASES.indexOf(phrase) + 1) % PHRASES.length];
     const custom = customPhrase.trim().replace(/\s+/g, " ");
     if (custom.length >= 5) { phrase = custom; customPhrase = ""; }
     lastEliminated = [];
+    stopAttract();
+    beep(220, 0.35, 0, "sawtooth", 0.06); beep(330, 0.5, 0.25, "sawtooth", 0.06);
+    await cinematic({
+      kind: "round",
+      kicker: room.mode === "eliminacion" ? `💀 MODO ELIMINACIÓN · QUEDAN ${active().length}` : "⌨️ DUELO DE TECLAS",
+      title: `RONDA ${room.round + 1}`,
+      sub: `${active().length} jugadores · ¿quién será el más rápido?`,
+    });
     const { data, error } = await sb.from("rooms")
       .update({ status: "playing", round: room.round + 1, phrase, started_at: new Date().toISOString() })
       .eq("code", code).select().single();
@@ -358,6 +433,7 @@ async function renderHost(code) {
     }
     const { data } = await sb.from("rooms").update(update).eq("code", code).select().single();
     if (data) room = data;
+    await resultsCinematics();
     drawResults();
   }
 

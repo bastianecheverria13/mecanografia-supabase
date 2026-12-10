@@ -202,3 +202,66 @@ button.react:active { transform: translateY(3px) scale(.95); box-shadow: 0 1px 0
 .champion h2 { font-size: clamp(2rem, 5vw, 3.2rem); color: var(--gold); text-shadow: 0 0 30px rgba(255,209,102,.5); }
 .crown { font-size: 7rem; animation: crown 1.2s cubic-bezier(.2,.9,.3,1.4) both, float 2.4s 1.2s ease-in-out infinite; }
 @keyframes crown { from { transform: translateY(-80px) scale(.3) rotate(-30deg); opacity: 0; } }
+
+/* ================= Cinemáticas ================= */
+.cine {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(ellipse at center, rgba(15,17,21,.85), rgba(0,0,0,.97));
+  animation: cineIn .35s ease-out both; pointer-events: none;
+}
+.cine.out { animation: cineOut .45s ease-in forwards; }
+@keyframes cineIn { from { opacity: 0; } }
+@keyframes cineOut { to { opacity: 0; transform: scale(1.06); } }
+.cine-bar { position: absolute; left: 0; right: 0; height: 12vh; background: #000; z-index: 2; }
+.cine-bar.top { top: 0; animation: barTop .5s cubic-bezier(.2,.9,.3,1) both; }
+.cine-bar.bottom { bottom: 0; animation: barBot .5s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes barTop { from { transform: translateY(-100%); } }
+@keyframes barBot { from { transform: translateY(100%); } }
+.cine-content { position: relative; z-index: 3; text-align: center; padding: 0 5vw; }
+.cine-kicker { font-weight: 800; letter-spacing: .35em; color: var(--accent); font-size: clamp(.9rem, 2vw, 1.4rem); animation: slideIn .6s .15s both; }
+.cine-title {
+  position: relative; font-weight: 900; line-height: 1; margin: 16px 0; letter-spacing: -.02em;
+  font-size: clamp(3rem, 12vw, 10rem); color: #fff;
+  animation: slam .7s .25s cubic-bezier(.2,.9,.3,1.3) both;
+  text-shadow: 0 0 40px rgba(62,207,142,.5);
+}
+.cine-title::before, .cine-title::after {
+  content: attr(data-text); position: absolute; inset: 0; opacity: .7; mix-blend-mode: screen;
+}
+.cine-title::before { color: #3ecf8e; animation: glitch 1.2s .9s steps(2) infinite; }
+.cine-title::after { color: #7c5cff; animation: glitch 1.2s 1s steps(2) infinite reverse; }
+@keyframes glitch {
+  0%, 85%, 100% { transform: none; clip-path: none; }
+  88% { transform: translate(-6px, 2px); clip-path: inset(10% 0 55% 0); }
+  92% { transform: translate(6px, -2px); clip-path: inset(60% 0 10% 0); }
+}
+.cine-sub { color: var(--muted); font-size: clamp(1rem, 2.4vw, 1.8rem); animation: slideIn .6s .55s both; }
+@keyframes slam { 0% { transform: scale(3); opacity: 0; filter: blur(12px); } 60% { transform: scale(.95); opacity: 1; filter: blur(0); } 100% { transform: scale(1); } }
+@keyframes slideIn { from { opacity: 0; transform: translateY(20px); } }
+
+/* Ganador */
+.cine-winner .cine-kicker { color: var(--gold); }
+.cine-winner .cine-title { color: var(--gold); text-shadow: 0 0 50px rgba(255,209,102,.6); }
+
+/* Eliminado */
+.cine-elim { background: radial-gradient(ellipse at center, rgba(120,0,0,.85), rgba(10,0,0,.98)); }
+.cine-elim .cine-kicker { color: #ff8a8a; }
+.cine-elim .cine-title { color: #ff5d5d; text-shadow: 0 0 50px rgba(255,0,0,.7); animation: slam .7s .25s cubic-bezier(.2,.9,.3,1.3) both, quake .5s .9s 2; }
+.cine-elim .cine-title::before { color: #ff0; } .cine-elim .cine-title::after { color: #f0f; }
+@keyframes quake { 25% { transform: translate(-10px, 4px) rotate(-1deg); } 50% { transform: translate(8px, -6px) rotate(1deg); } 75% { transform: translate(-6px, 2px); } }
+
+/* Campeón */
+.cine-champion { background: radial-gradient(circle at 50% 45%, rgba(255,209,102,.35), rgba(0,0,0,.97) 60%); }
+.cine-rays {
+  position: absolute; width: 200vmax; height: 200vmax; z-index: 1; opacity: .35;
+  background: repeating-conic-gradient(from 0deg, rgba(255,209,102,.5) 0 6deg, transparent 6deg 18deg);
+  animation: spin 14s linear infinite;
+  mask-image: radial-gradient(circle, #000 10%, transparent 55%);
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.cine-champion .cine-kicker { color: var(--gold); }
+.cine-champion .cine-title { color: var(--gold); text-shadow: 0 0 60px rgba(255,209,102,.8); }
+
+/* Modo espera del lobby */
+.attract { font-family: ui-monospace, Consolas, monospace; font-size: clamp(1.3rem, 3vw, 2rem); color: var(--accent); min-height: 1.5em; }
+.caret { animation: blink 1s steps(1) infinite; color: var(--gold); }
