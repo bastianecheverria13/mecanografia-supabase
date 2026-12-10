@@ -176,3 +176,29 @@ button.secondary:active:not(:disabled) { box-shadow: 0 1px 0 #0b0d11; }
 @keyframes bob { 50% { margin-top: -4px; } }
 .lane { grid-template-columns: 170px 1fr 90px; }
 .records .pos { font-size: 1.1rem; }
+
+/* Reacciones flotantes */
+.float-emoji {
+  position: fixed; bottom: -60px; font-size: 3rem; pointer-events: none; z-index: 50;
+  animation: floatUp 3s ease-out forwards; filter: drop-shadow(0 4px 10px rgba(0,0,0,.5));
+}
+@keyframes floatUp {
+  0% { transform: translateY(0) scale(.6); opacity: 0; }
+  10% { opacity: 1; transform: translateY(-10vh) scale(1.1); }
+  100% { transform: translateY(-105vh) translateX(30px) rotate(20deg) scale(1); opacity: 0; }
+}
+.react-bar { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 10px; }
+button.react { background: #0b0d11; border: 1px solid var(--line); box-shadow: 0 4px 0 #000; font-size: 1.6rem; padding: 8px 12px; }
+button.react:active { transform: translateY(3px) scale(.95); box-shadow: 0 1px 0 #000; }
+
+/* Controles del anfitrión */
+.controls { display: grid; gap: 12px; margin-top: 6px; }
+.chip.out { opacity: .45; text-decoration: line-through; }
+.eliminated { padding: 12px 16px; border-radius: 12px; background: rgba(255,93,93,.12); border: 1px solid rgba(255,93,93,.4); font-size: 1.2rem; animation: rise .5s .5s both; }
+.spectator { color: var(--bad); font-weight: 800; }
+
+/* Campeón */
+.champion { text-align: center; padding: 24px 0; }
+.champion h2 { font-size: clamp(2rem, 5vw, 3.2rem); color: var(--gold); text-shadow: 0 0 30px rgba(255,209,102,.5); }
+.crown { font-size: 7rem; animation: crown 1.2s cubic-bezier(.2,.9,.3,1.4) both, float 2.4s 1.2s ease-in-out infinite; }
+@keyframes crown { from { transform: translateY(-80px) scale(.3) rotate(-30deg); opacity: 0; } }

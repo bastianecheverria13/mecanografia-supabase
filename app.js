@@ -25,6 +25,17 @@ function beep(freq = 440, dur = 0.15, delay = 0, type = "square", vol = 0.08) {
   } catch {}
 }
 const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, i === 3 ? 0.5 : 0.14, i * 0.14, "triangle", 0.12));
+const REACTIONS = ["🔥", "👏", "😂", "😱", "💀", "🚀", "❤️", "🐢"];
+function floatEmoji(emoji) {
+  if (!REACTIONS.includes(emoji)) return;
+  const el = document.createElement("div");
+  el.className = "float-emoji";
+  el.textContent = emoji;
+  el.style.left = 5 + Math.random() * 90 + "vw";
+  el.style.animationDuration = 2.5 + Math.random() * 1.5 + "s";
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
 function celebrate(big = false) {
   const end = Date.now() + (big ? 2500 : 900);
   const colors = ["#3ecf8e", "#7c5cff", "#ffd166", "#ff5d8f"];
@@ -115,6 +126,9 @@ async function renderHost(code) {
   if (room.host_id !== user.id) throw new Error("Esta pantalla solo la puede controlar quien creó la sala.");
 
   const players = new Map(); // id -> {name, progress, ms, wpm}
+  let lastEliminated = [];
+  const isOut = (id) => room.mode === "eliminacion" && (room.eliminated || []).includes(id);
+  const active = () => [...players.entries()].filter(([id]) => !isOut(id));
   const joinUrl = `${location.origin}${location.pathname}?sala=${code}`;
   let roundTimer = null;
 
@@ -148,19 +162,51 @@ async function renderHost(code) {
     document.getElementById("count").innerHTML = `<span class="chip">👥 ${players.size} jugadores</span>`;
   }
 
+  function controlsHtml(label) {
+    const elim = room.mode === "eliminacion";
+    return `
+      <div class="controls">
+        <input id="custom" maxlength="200" placeholder="✍️ Frase personalizada (opcional)" value="${esc(customPhrase)}" />
+        <div class="row">
+          <button id="start" ${active().length ? "" : "disabled"}>▶ ${label}</button>
+          <button class="secondary" id="mode">${elim ? "💀 Modo eliminación: ON" : "💀 Modo eliminación: OFF"}</button>
+          ${elim && (room.eliminated || []).length ? '<button class="secondary" id="reset">♻️ Revivir a todos</button>' : ""}
+        </div>
+      </div>`;
+  }
+  function bindControls() {
+    const c = document.getElementById("custom");
+    if (c) c.oninput = () => (customPhrase = c.value);
+    document.getElementById("start").onclick = startRound;
+    document.getElementById("mode").onclick = async () => {
+      const mode = room.mode === "eliminacion" ? "normal" : "eliminacion";
+      const { data } = await sb.from("rooms").update({ mode, eliminated: [] }).eq("code", code).select().single();
+      if (data) room = data;
+      room.status === "done" && room.round ? drawResults(false) : drawLobby();
+    };
+    const r = document.getElementById("reset");
+    if (r) r.onclick = async () => {
+      const { data } = await sb.from("rooms").update({ eliminated: [] }).eq("code", code).select().single();
+      if (data) room = data;
+      lastEliminated = [];
+      drawLobby();
+    };
+  }
+  let customPhrase = "";
+
   function drawLobby() {
     drawCount();
-    const names = [...players.values()].map((p) => `<span class="chip">${esc(p.name)}</span>`).join("");
+    const names = [...players.entries()].map(([id, p]) => `<span class="chip ${isOut(id) ? "out" : ""}">${isOut(id) ? "💀 " : ""}${esc(p.name)}</span>`).join("");
     stage.innerHTML = `
       <h2>${room.round === 0 ? "Esperando jugadores…" : "Ronda " + room.round + " terminada"}</h2>
-      <p>Escanea el QR, escribe tu nombre y espera la cuenta regresiva.</p>
+      <p>Escanea el QR, escribe tu nombre y espera la cuenta regresiva. ${room.mode === "eliminacion" ? "<b>Modo eliminación:</b> el último de cada ronda queda fuera." : ""}</p>
       <div class="chips">${names || '<span class="chip">Nadie todavía 👀</span>'}</div>
-      <div class="row"><button id="start" ${players.size ? "" : "disabled"}>▶ Empezar ronda ${room.round + 1}</button></div>`;
-    document.getElementById("start").onclick = startRound;
+      ${controlsHtml("Empezar ronda " + (room.round + 1))}`;
+    bindControls();
   }
 
   function sortedPlayers() {
-    return [...players.entries()].sort((a, b) => {
+    return active().sort((a, b) => {
       const A = a[1], B = b[1];
       if (A.ms && B.ms) return A.ms - B.ms;
       if (A.ms) return -1;
@@ -202,20 +248,42 @@ async function renderHost(code) {
     });
   }
 
-  function drawResults() {
+  function drawResults(party = true) {
     drawCount();
+    const elim = room.mode === "eliminacion";
+    const alive = active();
+    if (elim && alive.length === 1 && players.size > 1) {
+      const [, champ] = alive[0];
+      stage.innerHTML = `
+        <div class="champion">
+          <div class="crown">👑</div>
+          <h2>¡${esc(champ.name)} es el campeón!</h2>
+          <p>Sobrevivió a ${room.round} rondas de eliminación.</p>
+        </div>
+        ${controlsHtml("Nuevo torneo")}`;
+      bindControls();
+      document.getElementById("start").onclick = async () => {
+        const { data } = await sb.from("rooms").update({ eliminated: [] }).eq("code", code).select().single();
+        if (data) room = data;
+        startRound();
+      };
+      if (party) { celebrate(true); fanfare(); setTimeout(fanfare, 700); }
+      return;
+    }
     const finished = [...players.values()].filter((p) => p.ms).sort((a, b) => a.ms - b.ms);
     const medals = ["🥇", "🥈", "🥉"];
+    const outNames = lastEliminated.map((id) => players.get(id)?.name).filter(Boolean);
     stage.innerHTML = `
       <h2>🏆 Resultados ronda ${room.round}</h2>
       <p class="phrase-big" style="font-size:1.1rem;color:var(--muted)">“${esc(room.phrase)}”</p>
       <div class="podium">${finished.map((p, i) => `
-        <div class="pos"><span>${medals[i] || i + 1 + "."}</span><span>${esc(p.name)}</span><span>${p.wpm} ppm · ${(p.ms / 1000).toFixed(1)}s</span></div>`).join("") || "<p>Nadie terminó 😅</p>"}
+        <div class="pos"><span>${medals[i] || i + 1 + "."}</span><span>${esc(p.name)}</span><span>${p.wpm} ppm · ${(p.ms / 1000).toFixed(1)}s${p.acc != null ? " · 🎯" + p.acc + "%" : ""}</span></div>`).join("") || "<p>Nadie terminó 😅</p>"}
       </div>
+      ${elim && outNames.length ? `<div class="eliminated">💀 Eliminado: <b>${outNames.map(esc).join(", ")}</b> · quedan ${alive.length}</div>` : ""}
       <div id="tourney"></div>
-      <div class="row"><button id="again">▶ Otra ronda</button></div>`;
-    document.getElementById("again").onclick = startRound;
-    if (finished.length) { celebrate(true); fanfare(); }
+      ${controlsHtml("Otra ronda")}`;
+    bindControls();
+    if (party && finished.length) { celebrate(true); fanfare(); }
     drawTourney();
   }
 
@@ -241,9 +309,12 @@ async function renderHost(code) {
   }
 
   async function startRound() {
-    for (const p of players.values()) { p.progress = 0; p.ms = null; p.wpm = null; p.live = null; }
+    for (const p of players.values()) { p.progress = 0; p.ms = null; p.wpm = null; p.live = null; p.acc = null; }
     let phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
     if (phrase === room.phrase) phrase = PHRASES[(PHRASES.indexOf(phrase) + 1) % PHRASES.length];
+    const custom = customPhrase.trim().replace(/\s+/g, " ");
+    if (custom.length >= 5) { phrase = custom; customPhrase = ""; }
+    lastEliminated = [];
     const { data, error } = await sb.from("rooms")
       .update({ status: "playing", round: room.round + 1, phrase, started_at: new Date().toISOString() })
       .eq("code", code).select().single();
@@ -274,13 +345,25 @@ async function renderHost(code) {
   async function endRound() {
     clearInterval(roundTimer);
     if (room.status !== "playing") return;
-    const { data } = await sb.from("rooms").update({ status: "done" }).eq("code", code).select().single();
+    room.status = "ending";
+    const update = { status: "done" };
+    if (room.mode === "eliminacion") {
+      const alive = active();
+      const notDone = alive.filter(([, p]) => !p.ms).map(([id]) => id);
+      const slowest = alive.filter(([, p]) => p.ms).sort((a, b) => b[1].ms - a[1].ms)[0];
+      let out = notDone.length ? notDone : slowest ? [slowest[0]] : [];
+      if (out.length >= alive.length) out = []; // si nadie terminó, nadie queda fuera
+      lastEliminated = out;
+      update.eliminated = [...(room.eliminated || []), ...out];
+    }
+    const { data } = await sb.from("rooms").update(update).eq("code", code).select().single();
     if (data) room = data;
     drawResults();
   }
 
   function maybeAllDone() {
-    if (room.status === "playing" && players.size && [...players.values()].every((p) => p.ms)) {
+    const alive = active();
+    if (room.status === "playing" && alive.length && alive.every(([, p]) => p.ms)) {
       setTimeout(endRound, 1500);
     }
   }
@@ -293,7 +376,7 @@ async function renderHost(code) {
     .on("postgres_changes", { event: "INSERT", schema: "public", table: "results", filter: `room=eq.${code}` }, ({ new: r }) => {
       if (r.round !== room.round) return;
       const p = players.get(r.player_id) || { name: r.name };
-      Object.assign(p, { progress: 1, ms: r.ms, wpm: r.wpm });
+      Object.assign(p, { progress: 1, ms: r.ms, wpm: r.wpm, acc: r.accuracy });
       beep(1320, 0.12, 0, "sine", 0.1);
       players.set(r.player_id, p);
       drawRace();
@@ -309,6 +392,7 @@ async function renderHost(code) {
       if (payload.w) p.live = payload.w;
       drawRace();
     })
+    .on("broadcast", { event: "react" }, ({ payload }) => floatEmoji(payload?.e))
     .subscribe();
 
   if (room.status === "playing") await endRound();
@@ -351,13 +435,27 @@ async function renderPlayer(code) {
   race.subscribe();
   let playedRound = 0;
 
-  function waiting(msg) {
+  let lastReact = 0;
+  function waiting(msg, extra = "") {
     app.innerHTML = `
       <div class="card stack" style="max-width:640px;margin:8vh auto;text-align:center">
         <p>Jugando como <b>${esc(me.name)}</b> · sala ${esc(code)}</p>
         <p class="big-msg">${msg}</p>
+        ${extra}
+        <div class="react-bar">
+          <p style="margin:0">Reacciona en la pantalla grande 👇</p>
+          <div class="row" style="justify-content:center">${REACTIONS.map((e) => `<button class="react" data-e="${e}">${e}</button>`).join("")}</div>
+        </div>
       </div>`;
+    app.querySelectorAll(".react").forEach((b) => (b.onclick = () => {
+      const now = Date.now();
+      if (now - lastReact < 350) return;
+      lastReact = now;
+      race.send({ type: "broadcast", event: "react", payload: { e: b.dataset.e } });
+      floatEmoji(b.dataset.e);
+    }));
   }
+  const amOut = () => room.mode === "eliminacion" && (room.eliminated || []).includes(user.id);
 
   async function play() {
     playedRound = room.round;
@@ -382,7 +480,7 @@ async function renderPlayer(code) {
     const t0 = performance.now();
     let lastSent = 0;
     let finished = false;
-    let prevLen = 0, streak = 0;
+    let prevLen = 0, streak = 0, keys = 0, errors = 0;
     const card = textEl.parentElement;
 
     const draw = (typed) => {
@@ -409,7 +507,9 @@ async function renderPlayer(code) {
       document.getElementById("pct").textContent = Math.round(p * 100) + "%";
       document.getElementById("pbar").style.width = p * 100 + "%";
       if (typed.length > prevLen) {
+        keys++;
         if (ok < typed.length) {
+          errors++;
           streak = 0;
           card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
           if (navigator.vibrate) navigator.vibrate(40);
@@ -430,15 +530,32 @@ async function renderPlayer(code) {
         const ms = Math.round(now - t0);
         const wpm = Math.round((phrase.length / 5) / (ms / 60000));
         input.disabled = true;
-        const { error } = await sb.from("results").insert({ room: code, round, player_id: user.id, name: me.name, ms, wpm });
-        waiting(error
-          ? `<span class="err">No se guardó tu resultado: ${esc(error.message)}</span>`
-          : (celebrate(), `🏁 ¡Terminaste!<br><b>${wpm} ppm</b> · ${(ms / 1000).toFixed(1)}s<br><small>Mira la pantalla grande</small>`));
+        const accuracy = Math.max(0, Math.min(100, Math.round((100 * (keys - errors)) / Math.max(keys, 1))));
+        const { error } = await sb.from("results").insert({ room: code, round, player_id: user.id, name: me.name, ms, wpm, accuracy });
+        if (error) { waiting(`<span class="err">No se guardó tu resultado: ${esc(error.message)}</span>`); return; }
+        celebrate();
+        waiting(`🏁 ¡Terminaste!<br><b>${wpm} ppm</b> · ${(ms / 1000).toFixed(1)}s · 🎯 ${accuracy}%<br><small>Mira la pantalla grande</small>`,
+          `<button class="secondary" id="share">📤 Compartir mi resultado</button>`);
+        document.getElementById("share").onclick = async () => {
+          const text = `⌨️ Escribí a ${wpm} ppm con ${accuracy}% de precisión en Duelo de Teclas. ¿Me ganas?`;
+          const url = location.origin;
+          try {
+            if (navigator.share) await navigator.share({ title: "Duelo de Teclas", text, url });
+            else { await navigator.clipboard.writeText(text + " " + url); document.getElementById("share").textContent = "✅ Copiado"; }
+          } catch {}
+        };
       }
     });
   }
 
   function onRoom() {
+    if (amOut()) {
+      if (!document.querySelector(".spectator") || room.status === "playing") {
+        playedRound = room.round;
+        waiting(`<span class="spectator">💀 Quedaste eliminado</span><br><small>Ahora eres público: ¡manda reacciones!</small>`);
+      }
+      return;
+    }
     if (room.status === "playing" && room.round !== playedRound) {
       // Si entré a mitad de una ronda, espero la siguiente
       const age = Date.now() - new Date(room.started_at).getTime();
@@ -447,6 +564,7 @@ async function renderPlayer(code) {
     } else if (room.status === "done" && room.round === playedRound) {
       // si seguía escribiendo, se acabó el tiempo; si terminó, se mantiene su resultado
       if (document.getElementById("in")) waiting("⏹ ¡Se acabó el tiempo! Mira la pantalla grande");
+      else if (document.querySelector(".spectator")) waiting("✅ ¡Estás de vuelta! Espera la siguiente ronda…");
     } else if (room.status !== "playing") {
       waiting("✅ ¡Estás dentro! Espera a que empiece la ronda…");
     }
