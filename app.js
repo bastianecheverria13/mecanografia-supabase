@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import QRCode from "https://esm.sh/qrcode@1.5.4";
+import confetti from "https://esm.sh/canvas-confetti@1.9.3";
 import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 import { PHRASES } from "./phrases.js";
 
@@ -9,6 +10,16 @@ const params = new URLSearchParams(location.search);
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const colorFor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 85% 60%)`; };
+function celebrate(big = false) {
+  const end = Date.now() + (big ? 2500 : 900);
+  const colors = ["#3ecf8e", "#7c5cff", "#ffd166", "#ff5d8f"];
+  (function frame() {
+    confetti({ particleCount: big ? 7 : 4, angle: 60, spread: 70, origin: { x: 0 }, colors });
+    confetti({ particleCount: big ? 7 : 4, angle: 120, spread: 70, origin: { x: 1 }, colors });
+    if (Date.now() < end) requestAnimationFrame(frame);
+  })();
+}
 
 async function ensureUser() {
   const { data } = await sb.auth.getSession();
@@ -32,6 +43,7 @@ function showError(e) {
 function renderLanding() {
   app.innerHTML = `
     <section class="hero">
+      <div class="keys"><kbd>T</kbd><kbd>E</kbd><kbd>C</kbd><kbd>L</kbd><kbd>A</kbd></div>
       <h1>Duelo de <span>Teclas</span></h1>
       <p>Toda la sala compite escribiendo la misma frase al mismo tiempo. El más rápido gana.</p>
     </section>
@@ -101,7 +113,10 @@ async function renderHost(code) {
   }
   await loadPlayers();
 
+  let lastCount = -1;
   function drawCount() {
+    if (players.size === lastCount) return;
+    lastCount = players.size;
     document.getElementById("count").innerHTML = `<span class="chip">👥 ${players.size} jugadores</span>`;
   }
 
@@ -116,21 +131,25 @@ async function renderHost(code) {
     document.getElementById("start").onclick = startRound;
   }
 
-  function lanesHtml() {
-    const list = [...players.entries()].sort((a, b) => {
+  function sortedPlayers() {
+    return [...players.entries()].sort((a, b) => {
       const A = a[1], B = b[1];
       if (A.ms && B.ms) return A.ms - B.ms;
       if (A.ms) return -1;
       if (B.ms) return 1;
       return (B.progress || 0) - (A.progress || 0);
     });
-    return list.map(([id, p]) => `
+  }
+  const laneStat = (p) => (p.wpm ? p.wpm + " ppm" : Math.round((p.progress || 0) * 100) + "%");
+  function lanesHtml() {
+    return sortedPlayers().map(([id, p]) => `
       <div class="lane ${p.ms ? "done" : ""}" data-id="${id}">
-        <div class="name">${p.ms ? "🏁 " : ""}${esc(p.name)}</div>
-        <div class="track"><div class="bar" style="width:${Math.round((p.progress || 0) * 100)}%"></div></div>
-        <div class="stat">${p.wpm ? p.wpm + " ppm" : Math.round((p.progress || 0) * 100) + "%"}</div>
+        <div class="name"><span class="dot" style="background:${colorFor(id)};color:${colorFor(id)}"></span>${p.ms ? "🏁 " : ""}${esc(p.name)}</div>
+        <div class="track"><div class="bar" style="--c:${colorFor(id)};width:${Math.round((p.progress || 0) * 100)}%"></div></div>
+        <div class="stat">${laneStat(p)}</div>
       </div>`).join("");
   }
+  let laneKey = "";
 
   let raceDrawPending = false;
   function drawRace() {
@@ -141,7 +160,16 @@ async function renderHost(code) {
       if (room.status !== "playing") return;
       drawCount();
       const lanes = document.getElementById("lanes");
-      if (lanes) lanes.innerHTML = lanesHtml();
+      if (!lanes) return;
+      const list = sortedPlayers();
+      const key = list.map(([id, p]) => id + (p.ms ? "!" : "")).join(",");
+      if (key !== laneKey) { laneKey = key; lanes.innerHTML = lanesHtml(); return; }
+      for (const [id, p] of list) {
+        const el = lanes.querySelector(`[data-id="${id}"]`);
+        if (!el) continue;
+        el.querySelector(".bar").style.width = Math.round((p.progress || 0) * 100) + "%";
+        el.querySelector(".stat").textContent = laneStat(p);
+      }
     });
   }
 
@@ -157,6 +185,7 @@ async function renderHost(code) {
       </div>
       <div class="row"><button id="again">▶ Otra ronda</button></div>`;
     document.getElementById("again").onclick = startRound;
+    if (finished.length) celebrate(true);
   }
 
   async function startRound() {
@@ -175,7 +204,7 @@ async function renderHost(code) {
     stage.innerHTML = `
       <div class="row" style="justify-content:space-between"><h2>Ronda ${room.round}</h2><span class="chip" id="timer">60s</span></div>
       <p class="phrase-big">${esc(room.phrase)}</p>
-      <div id="lanes">${lanesHtml()}</div>
+      <div id="lanes">${(laneKey = "", lanesHtml())}</div>
       <div class="row"><button class="secondary" id="end">⏹ Terminar ronda</button></div>`;
     document.getElementById("end").onclick = endRound;
     let left = 60;
@@ -284,7 +313,8 @@ async function renderPlayer(code) {
     }
     app.innerHTML = `
       <div class="card stack" style="max-width:760px;margin:4vh auto">
-        <div class="row" style="justify-content:space-between"><b>${esc(me.name)}</b><span class="chip" id="pct">0%</span></div>
+        <div class="row" style="justify-content:space-between"><b><span class="dot" style="display:inline-block;background:${colorFor(user.id)};color:${colorFor(user.id)}"></span> ${esc(me.name)}</b><span class="combo" id="combo"></span><span class="chip" id="pct">0%</span></div>
+        <div class="progress-mini"><div id="pbar"></div></div>
         <div class="typing" id="text"></div>
         <input id="in" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="¡Escribe aquí!" />
       </div>`;
@@ -296,6 +326,8 @@ async function renderPlayer(code) {
     const t0 = performance.now();
     let lastSent = 0;
     let finished = false;
+    let prevLen = 0, streak = 0;
+    const card = textEl.parentElement;
 
     const draw = (typed) => {
       let ok = 0;
@@ -319,6 +351,18 @@ async function renderPlayer(code) {
       const ok = draw(typed);
       const p = ok / phrase.length;
       document.getElementById("pct").textContent = Math.round(p * 100) + "%";
+      document.getElementById("pbar").style.width = p * 100 + "%";
+      if (typed.length > prevLen) {
+        if (ok < typed.length) {
+          streak = 0;
+          card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake");
+          if (navigator.vibrate) navigator.vibrate(40);
+        } else streak++;
+      }
+      prevLen = typed.length;
+      const combo = document.getElementById("combo");
+      combo.textContent = streak >= 10 ? `🔥 x${streak}` : "";
+      if (streak && streak % 10 === 0) { combo.classList.remove("hot"); void combo.offsetWidth; combo.classList.add("hot"); }
       const now = performance.now();
       if (now - lastSent > 200 || ok === phrase.length) {
         lastSent = now;
@@ -332,7 +376,7 @@ async function renderPlayer(code) {
         const { error } = await sb.from("results").insert({ room: code, round, player_id: user.id, name: me.name, ms, wpm });
         waiting(error
           ? `<span class="err">No se guardó tu resultado: ${esc(error.message)}</span>`
-          : `🏁 ¡Terminaste!<br><b>${wpm} ppm</b> · ${(ms / 1000).toFixed(1)}s<br><small>Mira la pantalla grande</small>`);
+          : (celebrate(), `🏁 ¡Terminaste!<br><b>${wpm} ppm</b> · ${(ms / 1000).toFixed(1)}s<br><small>Mira la pantalla grande</small>`));
       }
     });
   }

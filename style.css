@@ -65,3 +65,101 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 .typing .todo { color: var(--muted); }
 .big-msg { text-align: center; font-size: 1.6rem; margin: 20px 0; }
 .err { color: var(--bad); }
+
+/* ================= Polish & animaciones ================= */
+body {
+  background:
+    radial-gradient(1200px 600px at 10% -10%, rgba(62, 207, 142, 0.18), transparent 60%),
+    radial-gradient(900px 500px at 110% 10%, rgba(124, 92, 255, 0.18), transparent 60%),
+    radial-gradient(800px 500px at 50% 120%, rgba(255, 209, 102, 0.12), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+body::before {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: -1;
+  background-image: linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+                    linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 75%);
+}
+h1 span {
+  background: linear-gradient(90deg, #3ecf8e, #7c5cff, #ffd166, #3ecf8e);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 6s linear infinite;
+}
+@keyframes shimmer { to { background-position: 300% 0; } }
+
+.card {
+  background: rgba(24, 27, 34, 0.75);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  animation: rise 0.45s cubic-bezier(.2,.9,.3,1.2) both;
+}
+@keyframes rise { from { opacity: 0; transform: translateY(16px) scale(0.98); } }
+
+/* Botones estilo tecla */
+button {
+  box-shadow: 0 5px 0 #1f8f5f, 0 10px 24px rgba(62, 207, 142, 0.25);
+  transition: transform 0.08s, box-shadow 0.08s, filter 0.2s;
+}
+button:hover:not(:disabled) { filter: brightness(1.08); }
+button:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 1px 0 #1f8f5f; }
+button.secondary { box-shadow: 0 5px 0 #0b0d11; }
+button.secondary:active:not(:disabled) { box-shadow: 0 1px 0 #0b0d11; }
+
+/* Teclas flotando en la portada */
+.keys { display: flex; justify-content: center; gap: 10px; margin: 18px 0 6px; }
+.keys kbd {
+  font: 700 1.4rem ui-monospace, Consolas, monospace; color: var(--text);
+  background: linear-gradient(#262b36, #1a1e26); border: 1px solid #343a48; border-bottom-width: 5px;
+  border-radius: 10px; padding: 10px 16px; animation: float 2.4s ease-in-out infinite;
+}
+.keys kbd:nth-child(2) { animation-delay: 0.2s; color: var(--accent); }
+.keys kbd:nth-child(3) { animation-delay: 0.4s; }
+.keys kbd:nth-child(4) { animation-delay: 0.6s; color: var(--gold); }
+.keys kbd:nth-child(5) { animation-delay: 0.8s; }
+@keyframes float { 50% { transform: translateY(-8px); border-bottom-width: 2px; margin-top: 3px; } }
+
+/* QR con brillo */
+.qr { box-shadow: 0 0 0 4px rgba(62,207,142,.35), 0 0 40px rgba(62,207,142,.35); animation: glow 2.5s ease-in-out infinite; }
+@keyframes glow { 50% { box-shadow: 0 0 0 6px rgba(124,92,255,.45), 0 0 60px rgba(124,92,255,.4); } }
+.code { text-shadow: 0 0 24px rgba(255, 209, 102, 0.45); }
+
+/* Chips de jugadores aparecen con pop */
+.chip { animation: pop 0.35s cubic-bezier(.2,.9,.3,1.5) both; }
+@keyframes pop { from { opacity: 0; transform: scale(0.6); } }
+
+/* Cuenta regresiva */
+.countdown { animation: zoom 1s ease-out both; text-shadow: 0 0 40px rgba(255, 209, 102, 0.6); }
+@keyframes zoom { 0% { transform: scale(2.2); opacity: 0; } 25% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.85); opacity: 0.2; } }
+
+/* Carriles de carrera */
+.lane .name { display: flex; align-items: center; gap: 8px; }
+.dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 10px currentColor; }
+.bar { position: relative; background: var(--c, var(--accent)); box-shadow: 0 0 14px var(--c, var(--accent)); }
+.bar::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent);
+  background-size: 200% 100%; animation: shine 1.2s linear infinite;
+}
+@keyframes shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.lane.done .bar { background: linear-gradient(90deg, #b8901f, var(--gold)); box-shadow: 0 0 18px var(--gold); }
+.lane.done .name { color: var(--gold); }
+
+/* Podio */
+.podium .pos { animation: rise 0.5s cubic-bezier(.2,.9,.3,1.2) both; }
+.podium .pos:nth-child(2) { animation-delay: 0.15s; }
+.podium .pos:nth-child(3) { animation-delay: 0.3s; }
+.podium .pos:nth-child(n+4) { animation-delay: 0.45s; }
+.podium .pos:nth-child(1) { background: linear-gradient(90deg, rgba(255,209,102,.18), #0b0d11); box-shadow: 0 0 30px rgba(255,209,102,.25); }
+
+/* Jugador: error y racha */
+.shake { animation: shake 0.25s; }
+@keyframes shake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+.typing .cur { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { border-color: transparent; } }
+.progress-mini { height: 8px; border-radius: 999px; background: #0b0d11; overflow: hidden; }
+.progress-mini > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #7c5cff); transition: width .15s; }
+.combo { font-weight: 800; color: var(--gold); min-width: 90px; text-align: right; }
+.combo.hot { animation: pop .25s; }
