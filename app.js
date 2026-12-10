@@ -11,6 +11,20 @@ const params = new URLSearchParams(location.search);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const colorFor = (id) => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 85% 60%)`; };
+const RACERS = ["🏎️", "🚀", "🐆", "🦖", "🛸", "🐎", "🦄", "🐢", "🛵", "🐉", "🦅", "🏄"];
+const racerFor = (id) => { let h = 7; for (const c of String(id)) h = (h * 17 + c.charCodeAt(0)) % 9973; return RACERS[h % RACERS.length]; };
+let audioCtx = null;
+function beep(freq = 440, dur = 0.15, delay = 0, type = "square", vol = 0.08) {
+  try {
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime + delay;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+  } catch {}
+}
+const fanfare = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, i === 3 ? 0.5 : 0.14, i * 0.14, "triangle", 0.12));
 function celebrate(big = false) {
   const end = Date.now() + (big ? 2500 : 900);
   const colors = ["#3ecf8e", "#7c5cff", "#ffd166", "#ff5d8f"];
@@ -58,12 +72,26 @@ function renderLanding() {
         <input id="code" placeholder="Código de sala" maxlength="4" autocapitalize="characters" />
         <button id="join" class="secondary">Unirme</button>
       </div>
+    </section>
+    <section class="card stack records" style="max-width:760px;margin:16px auto 0">
+      <h2>🏆 Récords del evento</h2>
+      <div class="podium" id="records"><p>Cargando…</p></div>
     </section>`;
+  loadRecords();
   document.getElementById("create").onclick = createRoom;
   document.getElementById("join").onclick = () => {
     const c = document.getElementById("code").value.trim().toUpperCase();
     if (c.length === 4) location.href = `?sala=${c}`;
   };
+}
+
+async function loadRecords() {
+  const el = document.getElementById("records");
+  const { data, error } = await sb.from("results").select("name,wpm,ms").order("wpm", { ascending: false }).limit(5);
+  if (!el) return;
+  if (error || !data?.length) { el.innerHTML = "<p>Todavía no hay récords. ¡Sé el primero!</p>"; return; }
+  const medals = ["🥇", "🥈", "🥉"];
+  el.innerHTML = data.map((r, i) => `<div class="pos"><span>${medals[i] || i + 1 + "."}</span><span>${esc(r.name)}</span><span>${r.wpm} ppm</span></div>`).join("");
 }
 
 async function createRoom() {
@@ -140,12 +168,12 @@ async function renderHost(code) {
       return (B.progress || 0) - (A.progress || 0);
     });
   }
-  const laneStat = (p) => (p.wpm ? p.wpm + " ppm" : Math.round((p.progress || 0) * 100) + "%");
+  const laneStat = (p) => (p.wpm ? p.wpm + " ppm" : p.live ? p.live + " ppm" : Math.round((p.progress || 0) * 100) + "%");
   function lanesHtml() {
     return sortedPlayers().map(([id, p]) => `
       <div class="lane ${p.ms ? "done" : ""}" data-id="${id}">
         <div class="name"><span class="dot" style="background:${colorFor(id)};color:${colorFor(id)}"></span>${p.ms ? "🏁 " : ""}${esc(p.name)}</div>
-        <div class="track"><div class="bar" style="--c:${colorFor(id)};width:${Math.round((p.progress || 0) * 100)}%"></div></div>
+        <div class="track"><div class="bar" style="--c:${colorFor(id)};width:${Math.round((p.progress || 0) * 100)}%"></div><span class="racer" style="left:${Math.round((p.progress || 0) * 100)}%">${racerFor(id)}</span></div>
         <div class="stat">${laneStat(p)}</div>
       </div>`).join("");
   }
@@ -168,6 +196,7 @@ async function renderHost(code) {
         const el = lanes.querySelector(`[data-id="${id}"]`);
         if (!el) continue;
         el.querySelector(".bar").style.width = Math.round((p.progress || 0) * 100) + "%";
+        el.querySelector(".racer").style.left = Math.round((p.progress || 0) * 100) + "%";
         el.querySelector(".stat").textContent = laneStat(p);
       }
     });
@@ -183,13 +212,36 @@ async function renderHost(code) {
       <div class="podium">${finished.map((p, i) => `
         <div class="pos"><span>${medals[i] || i + 1 + "."}</span><span>${esc(p.name)}</span><span>${p.wpm} ppm · ${(p.ms / 1000).toFixed(1)}s</span></div>`).join("") || "<p>Nadie terminó 😅</p>"}
       </div>
+      <div id="tourney"></div>
       <div class="row"><button id="again">▶ Otra ronda</button></div>`;
     document.getElementById("again").onclick = startRound;
-    if (finished.length) celebrate(true);
+    if (finished.length) { celebrate(true); fanfare(); }
+    drawTourney();
+  }
+
+  async function drawTourney() {
+    if (room.round < 2) return;
+    const { data } = await sb.from("results").select("round,player_id,name,ms").eq("room", code);
+    const el = document.getElementById("tourney");
+    if (!el || !data?.length) return;
+    const POINTS = [10, 8, 6, 4];
+    const byRound = {};
+    for (const r of data) (byRound[r.round] ||= []).push(r);
+    const total = new Map();
+    for (const list of Object.values(byRound)) {
+      list.sort((a, b) => a.ms - b.ms).forEach((r, i) => {
+        const t = total.get(r.player_id) || { name: r.name, pts: 0 };
+        t.pts += POINTS[i] ?? 2;
+        total.set(r.player_id, t);
+      });
+    }
+    const top = [...total.values()].sort((a, b) => b.pts - a.pts).slice(0, 5);
+    el.innerHTML = `<h2 style="margin-top:8px">📊 Tabla del torneo · ${room.round} rondas</h2>
+      <div class="chips">${top.map((t, i) => `<span class="chip">${i === 0 ? "👑 " : ""}${esc(t.name)} · <b>${t.pts} pts</b></span>`).join("")}</div>`;
   }
 
   async function startRound() {
-    for (const p of players.values()) { p.progress = 0; p.ms = null; p.wpm = null; }
+    for (const p of players.values()) { p.progress = 0; p.ms = null; p.wpm = null; p.live = null; }
     let phrase = PHRASES[Math.floor(Math.random() * PHRASES.length)];
     if (phrase === room.phrase) phrase = PHRASES[(PHRASES.indexOf(phrase) + 1) % PHRASES.length];
     const { data, error } = await sb.from("rooms")
@@ -199,8 +251,10 @@ async function renderHost(code) {
     room = data;
     for (let n = 3; n > 0; n--) {
       stage.innerHTML = `<p class="countdown">${n}</p>`;
+      beep(440, 0.18);
       await sleep(1000);
     }
+    beep(880, 0.4);
     stage.innerHTML = `
       <div class="row" style="justify-content:space-between"><h2>Ronda ${room.round}</h2><span class="chip" id="timer">60s</span></div>
       <p class="phrase-big">${esc(room.phrase)}</p>
@@ -240,6 +294,7 @@ async function renderHost(code) {
       if (r.round !== room.round) return;
       const p = players.get(r.player_id) || { name: r.name };
       Object.assign(p, { progress: 1, ms: r.ms, wpm: r.wpm });
+      beep(1320, 0.12, 0, "sine", 0.1);
       players.set(r.player_id, p);
       drawRace();
       maybeAllDone();
@@ -251,6 +306,7 @@ async function renderHost(code) {
       const p = players.get(payload.id);
       if (!p || p.ms || payload.round !== room.round) return;
       p.progress = payload.p;
+      if (payload.w) p.live = payload.w;
       drawRace();
     })
     .subscribe();
@@ -366,7 +422,8 @@ async function renderPlayer(code) {
       const now = performance.now();
       if (now - lastSent > 200 || ok === phrase.length) {
         lastSent = now;
-        race.send({ type: "broadcast", event: "progress", payload: { id: user.id, p, round } });
+        const w = Math.round((ok / 5) / ((now - t0) / 60000)) || 0;
+        race.send({ type: "broadcast", event: "progress", payload: { id: user.id, p, round, w: Math.min(w, 300) } });
       }
       if (ok === phrase.length) {
         finished = true;

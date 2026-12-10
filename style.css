@@ -163,3 +163,16 @@ button.secondary:active:not(:disabled) { box-shadow: 0 1px 0 #0b0d11; }
 .progress-mini > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), #7c5cff); transition: width .15s; }
 .combo { font-weight: 800; color: var(--gold); min-width: 90px; text-align: right; }
 .combo.hot { animation: pop .25s; }
+
+/* Corredores y récords */
+.track { overflow: visible; }
+.bar { border-radius: 999px; }
+.racer {
+  position: absolute; top: 50%; transform: translate(-50%, -50%) scaleX(-1);
+  font-size: 1.6rem; transition: left 0.25s ease-out; filter: drop-shadow(0 2px 6px rgba(0,0,0,.6));
+  animation: bob 0.5s ease-in-out infinite;
+}
+.lane.done .racer { animation: none; transform: translate(-50%, -50%) scaleX(-1) scale(1.2); }
+@keyframes bob { 50% { margin-top: -4px; } }
+.lane { grid-template-columns: 170px 1fr 90px; }
+.records .pos { font-size: 1.1rem; }
